@@ -3,6 +3,11 @@
 一个不花钱、不上架 App Store、用 iPhone Safari「添加到主屏幕」就能当 App 用的本地 TXT 阅读器。
 纯静态网页，没有后端、没有账号、没有追踪，所有书籍、进度、书签只保存在你自己的手机里。
 
+**在线地址（已部署，HTTPS）：<https://qiqi73554-ctrl.github.io/mini-reader/>**  
+**源码仓库：<https://github.com/qiqi73554-ctrl/mini-reader>**
+
+> 仓库已接入 **GitHub Actions 自动部署**：以后把改动推送到 `main`（`site/` 有变化时记得把 `site/sw.js` 的 `VERSION` 加 1），GitHub Pages 会自动重新发布，不需要手动上传。iPhone 上保持联网打开 App → 划掉后台再打开一次即可更新；书架、进度、书签都会保留（同一个网址）。
+
 | 分页阅读（菜单收起） | 阅读菜单与状态栏 | 设置面板 | 搜索 | 书签 |
 | --- | --- | --- | --- | --- |
 | ![阅读](tests/screenshots/03-reader-day.png) | ![菜单](tests/screenshots/04-reader-chrome.png) | ![设置](tests/screenshots/09-settings.png) | ![搜索](tests/screenshots/08-search.png) | ![书签](tests/screenshots/07-marks.png) |
@@ -90,7 +95,9 @@
 
 PWA 的离线能力（Service Worker）**必须在 HTTPS 网址下**运行，所以不能直接把文件传到手机用 `file://` 打开，也不能用局域网 `http://192.168.x.x`。把 `site/` 放到任意一个支持 HTTPS 的免费静态托管即可，三选一：
 
-### 方案 A：Cloudflare Pages（推荐，直传无需 Git）
+> 如果只是想用这个阅读器，**直接用上面的在线地址即可，不需要做任何部署**。以下内容是备选托管方式或想另起站点时用；更新到 GitHub 仓库会自动部署，详见「升级 / 后续优化」。
+
+### 方案 A：Cloudflare Pages（直传无需 Git）
 1. 打开 <https://dash.cloudflare.com> 注册/登录免费账号
 2. 进入 **Workers & Pages → Create → Pages → Upload assets**（不同时期界面可能是 **Direct Upload / 直接上传**）
 3. 填一个项目名（如 `my-reader`），把 **`site` 文件夹**（或 `极简阅读器-PWA.zip`）拖进去，点 **Deploy**
@@ -122,7 +129,16 @@ PWA 的离线能力（Service Worker）**必须在 HTTPS 网址下**运行，所
 
 ## 升级 / 后续优化
 
-改动 `site/` 里的文件后：
+**当前仓库已经接入 GitHub Actions 自动部署**，所以更新只有三步：
+
+1. 改动 `site/` 里的文件（或让我来改）；**把 `site/sw.js` 顶部的 `VERSION` 改成新的、没用过的值**（当前 `v2`，下次 `v3`……）
+2. 本地验证：`node tests/e2e.mjs` 全过；需要的话 `python tools/make_zip.py` 重新打包
+3. `git add -A && git commit -m "..." && git push` → GitHub Actions 自动构建并发布到 <https://qiqi73554-ctrl.github.io/mini-reader/>；在 GitHub 仓库的 **Actions** 页可以看到每次运行
+4. iPhone 保持联网打开 App → 等几秒 → 划掉后台再打开一次即可看到新版（这是当前「缓存优先」Service Worker 的特性）
+
+> 注意：Actions 的触发条件配置为 `site/**` 或工作流文件有变化（`.github/workflows/deploy.yml`）。只改 README 不会触发重新部署；只要 `site/` 变了就会自动发布。若手动删改过 Pages 设置，需在仓库 **Settings → Pages** 确认 Source 为 **GitHub Actions**。
+
+如果部署在别处（Cloudflare Pages / Netlify / 自建），或者想手动发布，流程如下：
 
 1. 把 `site/sw.js` 顶部的 `VERSION` 改成**新的、没用过的值**（当前 `v2`，下次改 `v3`……）；否则手机上仍会使用旧缓存
 2. 本地验证：`node tests/e2e.mjs`（全过再发布）；需要的话 `python tools/make_zip.py` 重新打包
