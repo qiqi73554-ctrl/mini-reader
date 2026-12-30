@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>极简阅读器</title>
+  <meta name="description" content="极简本地 TXT 阅读器，离线可用">
+  <meta name="theme-color" id="metaTheme" content="#f8f6f1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="阅读器">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============ 书架 ============ -->
+  <main id="shelf" class="shelf">
+    <header class="shelf-header">
+      <h1>书架</h1>
+      <div class="shelf-actions">
+        <button id="importBtn" class="btn-text" type="button">导入 TXT</button>
+        <button id="editBtn" class="btn-text" type="button" hidden>编辑</button>
+      </div>
+    </header>
+
+    <input id="fileInput" type="file" accept=".txt,text/plain" multiple hidden>
+
+    <ul id="bookList" class="book-list" aria-label="书籍列表"></ul>
+
+    <div id="emptyState" class="empty" hidden>
+      <svg class="empty-icon" width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 6.5C10.4 5.2 8.2 4.6 5 4.6v13c3.2 0 5.4.6 7 1.9 1.6-1.3 3.8-1.9 7-1.9v-13c-3.2 0-5.4.6-7 1.9z"/>
+        <path d="M12 6.5v13"/>
+      </svg>
+      <p class="lead">书架是空的</p>
+      <button id="importBtn2" class="btn-primary" type="button">导入 TXT 开始阅读</button>
+      <p class="hint">支持 UTF-8 / UTF-16 / GBK 编码<br>可一次选择多本，全部保存在本机</p>
+    </div>
+
+    <p id="installHint" class="install-hint" hidden>全屏离线使用：点 Safari 底部分享 →「添加到主屏幕」</p>
+  </main>
+
+  <!-- ============ 阅读页 ============ -->
+  <section id="reader" class="reader" hidden aria-label="阅读器">
+    <div id="readerScroll" class="reader-scroll" tabindex="-1">
+      <article id="bookContent" class="book-content"></article>
+    </div>
+
+    <div class="progress-track" aria-hidden="true"><div id="progressFill" class="progress-fill"></div></div>
+
+    <header id="readerTop" class="bar reader-top">
+      <button id="backBtn" class="icon-btn" type="button" aria-label="返回书架">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div id="readerTitle" class="reader-title"></div>
+      <button id="searchBtn" class="icon-btn" type="button" aria-label="搜索本书">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.3"/><path d="M16 16l4.2 4.2"/></svg>
+      </button>
+      <button id="bookmarkBtn" class="icon-btn" type="button" aria-label="添加当前页书签" aria-pressed="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="bm-path" d="M7 4.6h10a.9.9 0 0 1 .9.9V20l-5.9-3.5L6.1 20V5.5a.9.9 0 0 1 .9-.9z"/></svg>
+      </button>
+      <button id="tocBtn" class="text-btn" type="button">目录</button>
+    </header>
+
+    <footer id="readerBottom" class="bar reader-bottom">
+      <div class="status">
+        <div id="chapterNow" class="status-chapter"></div>
+        <div id="pageInfo" class="status-page"></div>
+      </div>
+      <button id="settingsBtn" class="pill-btn" type="button" aria-label="阅读设置">Aa</button>
+    </footer>
+
+    <!-- 目录 / 书签 -->
+    <div id="tocMask" class="mask" hidden></div>
+    <aside id="tocPanel" class="toc-panel" hidden aria-label="目录与书签">
+      <div class="toc-head">
+        <div class="panel-tabs" role="tablist">
+          <button type="button" class="panel-tab active" data-panel-tab="toc" role="tab" aria-selected="true">目录</button>
+          <button type="button" class="panel-tab" data-panel-tab="marks" role="tab" aria-selected="false">书签<span id="markCount" class="tab-count" hidden></span></button>
+        </div>
+        <button id="tocClose" type="button">关闭</button>
+      </div>
+      <ol id="tocList" class="toc-list"></ol>
+      <ul id="markList" class="mark-list" hidden></ul>
+    </aside>
+
+    <!-- 搜索 -->
+    <section id="searchPanel" class="search-panel" hidden aria-label="搜索">
+      <div class="search-head">
+        <div class="search-box">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.3"/><path d="M16 16l4.2 4.2"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索本书内容" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        </div>
+        <button id="searchCancel" class="text-btn" type="button">取消</button>
+      </div>
+      <div id="searchStatus" class="search-status">输入关键词搜索正文</div>
+      <ul id="searchList" class="search-list"></ul>
+    </section>
+
+    <!-- 阅读设置 -->
+    <div id="settingsMask" class="mask settings-mask" hidden></div>
+    <section id="settingsSheet" class="sheet" hidden aria-label="阅读设置">
+      <div class="sheet-row">
+        <span class="sheet-label">主题</span>
+        <div class="seg seg-theme" role="group" aria-label="主题">
+          <button type="button" data-theme-btn="day">白</button>
+          <button type="button" data-theme-btn="sepia">黄</button>
+          <button type="button" data-theme-btn="green">绿</button>
+          <button type="button" data-theme-btn="night">夜</button>
+        </div>
+      </div>
+      <div class="sheet-row">
+        <span class="sheet-label">字体</span>
+        <div class="seg" role="group" aria-label="字体">
+          <button type="button" data-font-btn="song">宋体</button>
+          <button type="button" data-font-btn="hei">黑体</button>
+          <button type="button" data-font-btn="kai">楷体</button>
+        </div>
+      </div>
+      <div class="sheet-row">
+        <span class="sheet-label">字号</span>
+        <div class="seg" role="group" aria-label="字号">
+          <button id="fontDown" type="button" aria-label="减小字号">A−</button>
+          <span id="fontSizeLabel" class="fs-label">19</span>
+          <button id="fontUp" type="button" aria-label="放大字号">A＋</button>
+        </div>
+      </div>
+      <div class="sheet-row">
+        <span class="sheet-label">行距</span>
+        <div class="seg" role="group" aria-label="行距">
+          <button type="button" data-lh-btn="compact">紧凑</button>
+          <button type="button" data-lh-btn="normal">标准</button>
+          <button type="button" data-lh-btn="loose">宽松</button>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
