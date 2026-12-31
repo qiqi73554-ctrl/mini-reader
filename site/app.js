@@ -82,6 +82,7 @@ const state = {
   suppressClick: false,
   dragging: false,
   drag: null,
+  seeking: false,
   lastWheelAt: 0,
 
   saveTimer: null,
@@ -258,15 +259,27 @@ function decodeBuffer(buffer) {
    章节解析
    ========================================================= */
 
+const NUM_CHARS = '0-9０-９零〇○一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟';
+const UNIT_CHARS = '章回节卷集部篇话幕折册辑';
 const HEADING_SOURCE =
-  '^[ \\t\\u3000]{0,6}(' +
-  '(?:' +
-  '第[0-9０-９零〇○一二三四五六七八九十百千万两]{1,12}[章回节卷集部篇话][^\\n]{0,36}' +
-  '|卷[0-9０-９零〇一二三四五六七八九十百千]{1,4}(?:[ \\t\\u3000:：·、.\\-—]+[^\\n]{0,36})?' +
-  '|(?:序章|序言|楔子|引子|前言|后记|尾声|终章|番外)(?:[ \\t\\u3000:：·、.\\-—]+[^\\n]{0,36})?' +
-  '|Chapter[ \\t]+\\d{1,4}(?:[ \\t:：.\\-—]+[^\\n]{0,36})?' +
-  ')' +
-  ')[ \\t\\u3000]*$';
+  '^[ \\t\\u3000#※★☆◆◇■□▶►●·•▌]{0,8}' +
+  '(?:正文[ \\t\\u3000]+)?' +
+  '((?:' +
+  '第[ \\t\\u3000]{0,2}[' + NUM_CHARS + ']{1,14}[ \\t\\u3000]{0,2}[' + UNIT_CHARS + '][^\\n]{0,36}' +
+  '|卷[ \\t\\u3000]{0,2}[' + NUM_CHARS + ']{1,6}(?:[ \\t\\u3000:：·、.．\\-—]+[^\\n]{0,36})?' +
+  '|(?:序章|序言|序幕|楔子|引子|前言|后记|尾声|终章|结语|完本感言)(?:[ \\t\\u3000:：·、.．\\-—]+[^\\n]{0,36})?' +
+  '|番外(?:篇)?(?:[ \\t\\u3000:：·、.．\\-—]*[' + NUM_CHARS + ']{0,4})?(?:[ \\t\\u3000:：·、.．\\-—]+[^\\n]{0,36})?' +
+  '|(?:Chapter|CHAPTER|Part|PART)[ \\t]+\\d{1,4}(?:[ \\t:：.．\\-—]+[^\\n]{0,36})?' +
+  '|(?:Prologue|Epilogue|Preface|Afterword)(?:[ \\t:：.．\\-—]+[^\\n]{0,36})?' +
+  '))[ \\t\\u3000]*$';
+
+const VOLUME_RE = new RegExp(
+  '^(?:第[ \\t\\u3000]{0,2}[' + NUM_CHARS + ']{1,14}[ \\t\\u3000]{0,2}[卷部集季册辑]|卷[ \\t\\u3000]{0,2}[' + NUM_CHARS + ']{1,6})'
+);
+
+function chapterLevel(title) {
+  return title && VOLUME_RE.test(title) ? 1 : 2;
+}
 
 function parseChapters(raw) {
   const text = String(raw).replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '');
@@ -277,6 +290,7 @@ function parseChapters(raw) {
     const title = String(m[1] || '').replace(/[ \t\u3000]+/g, ' ').trim();
     if (!title || title.length > 48) continue;
     if (/[。！？；，、,.!?;：:]$/.test(title)) continue;
+    if (/[。；;]/.test(title)) continue;
     marks.push({ start: m.index, end: m.index + m[0].length, title });
     if (marks.length >= 4000) break;
   }
@@ -288,7 +302,7 @@ function parseChapters(raw) {
   const chapters = [];
   if (marks[0].start > 0) {
     const pre = text.slice(0, marks[0].start).trim();
-    if (pre) chapters.push({ title: '', body: pre });
+    if (pre) chapters.push({ title: '', body: pre, level: 2 });
   }
   for (let i = 0; i < marks.length; i++) {
     const cur = marks[i];
@@ -297,7 +311,7 @@ function parseChapters(raw) {
       .slice(cur.end, next ? next.start : text.length)
       .replace(/^\n+/, '')
       .trimEnd();
-    chapters.push({ title: cur.title, body });
+    chapters.push({ title: cur.title, body, level: chapterLevel(cur.title) });
   }
   return chapters;
 }
@@ -574,7 +588,7 @@ function updateProgressFill() {
   fill.style.width = (clamp((pos + 1) / total, 0, 1) * 100).toFixed(2) + '%';
 }
 
-function updatePageUI() {
+function updatePageUI(syncSlider = true) {
   const total = state.totalPages;
   const page = clamp(state.page, 0, total - 1);
   const ratio = pageToRatio(page);
@@ -586,6 +600,16 @@ function updatePageUI() {
   if (chTitle) chTitle.textContent = (ch && ch.title) || '正文';
   const fill = $('#progressFill');
   if (fill) fill.style.width = ((page + 1) / Math.max(1, total) * 100).toFixed(2) + '%';
+  const slider = $('#seekSlider');
+  if (slider) {
+    if (syncSlider) {
+      const sv = Math.round(ratio * 1000);
+      if (Number(slider.value) !== sv) slider.value = String(sv);
+      slider.style.setProperty('--seek-p', (ratio * 100).toFixed(1) + '%');
+    }
+    slider.disabled = total <= 1;
+    slider.setAttribute('aria-valuetext', `第 ${page + 1} 页，共 ${total} 页`);
+  }
   updateBookmarkIcon();
 }
 
@@ -695,6 +719,7 @@ async function openBook(id) {
   hideSearch();
   hideSettings();
   setChrome(false);
+  state.seeking = false;
 
   shelfEl().hidden = true;
   readerEl().hidden = false;
@@ -732,6 +757,7 @@ async function closeBook() {
   clearTimeout(state.scrollIdleTimer);
   state.drag = null;
   state.dragging = false;
+  state.seeking = false;
   releaseWakeLock();
   hideToc();
   hideSearch();
@@ -794,7 +820,7 @@ function turnPage(dir) {
 }
 
 function onScrollIdle() {
-  if (!isReaderOpen() || state.dragging || !state.currentBook) return;
+  if (!isReaderOpen() || state.dragging || state.seeking || !state.currentBook) return;
   const s = scrollEl();
   const W = state.pageW || 1;
   const near = clamp(Math.round(s.scrollLeft / W), 0, state.totalPages - 1) * W;
@@ -917,13 +943,25 @@ function renderTocList() {
   const list = $('#tocList');
   list.innerHTML = '';
   const idx = chapterIndexForPage(state.page);
+  const countEl = $('#tocCount');
+  if (countEl) {
+    countEl.textContent = String(state.chapters.length);
+    countEl.hidden = state.chapters.length === 0;
+  }
   state.chapters.forEach((ch, i) => {
     const li = document.createElement('li');
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'toc-item' + (i === idx ? ' active' : '');
+    btn.className = 'toc-item level-' + (ch.level === 1 ? 1 : 2) + (i === idx ? ' active' : '');
     btn.dataset.chapter = String(i);
-    btn.textContent = ch.title || '正文';
+    const t = document.createElement('span');
+    t.className = 'toc-title';
+    t.textContent = ch.title || '正文';
+    const p = document.createElement('span');
+    p.className = 'toc-page';
+    const start = state.chapterStartPages[i] !== undefined ? state.chapterStartPages[i] : 0;
+    p.textContent = 'P.' + (start + 1);
+    btn.append(t, p);
     li.append(btn);
     list.append(li);
   });
@@ -1284,7 +1322,7 @@ function bindEvents() {
         state.scrollTick = false;
         if (!isReaderOpen()) return;
         updateProgressFill();
-        if (!state.dragging) {
+        if (!state.dragging && !state.seeking) {
           clearTimeout(state.scrollIdleTimer);
           state.scrollIdleTimer = setTimeout(onScrollIdle, 150);
         }
@@ -1511,6 +1549,48 @@ function bindEvents() {
   document.querySelectorAll('[data-lh-btn]').forEach((btn) => {
     btn.addEventListener('click', () => setLineHeight(btn.dataset.lhBtn));
   });
+
+  /* ---------- 底栏进度条（可拖动定位） ---------- */
+  const seek = $('#seekSlider');
+  let seekFrame = 0;
+  const seekValue = () => clamp(Number(seek.value) || 0, 0, 1000);
+  const seekTargetPage = () => Math.round((seekValue() / 1000) * (Math.max(1, state.totalPages) - 1));
+
+  seek.addEventListener('input', () => {
+    if (!state.currentBook || !isReaderOpen()) return;
+    state.seeking = true;
+    clearTimeout(state.scrollIdleTimer);
+    const val = seekValue();
+    const target = seekTargetPage();
+    state.page = target;
+    seek.style.setProperty('--seek-p', ((val / 1000) * 100).toFixed(1) + '%');
+    scrollEl().scrollLeft = target * state.pageW;
+    if (!seekFrame) {
+      seekFrame = requestAnimationFrame(() => {
+        seekFrame = 0;
+        if (state.currentBook) updatePageUI(false);
+      });
+    }
+  });
+
+  const commitSeek = () => {
+    if (!state.currentBook || !isReaderOpen()) return;
+    clearTimeout(state.scrollIdleTimer);
+    const target = seekTargetPage();
+    state.seeking = false;
+    state.page = target;
+    scrollEl().scrollLeft = target * state.pageW;
+    onPageSettled(true);
+    updatePageUI(true);
+  };
+  seek.addEventListener('change', commitSeek);
+
+  // 触摸被系统中断时也确保提交，避免停留在预览状态
+  const finishSeekIfNeeded = () => {
+    if (state.seeking) commitSeek();
+  };
+  seek.addEventListener('pointerup', finishSeekIfNeeded);
+  seek.addEventListener('pointercancel', finishSeekIfNeeded);
 
   /* ---------- 键盘（桌面端） ---------- */
   window.addEventListener('keydown', (e) => {

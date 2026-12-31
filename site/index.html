@@ -68,11 +68,14 @@
     </header>
 
     <footer id="readerBottom" class="bar reader-bottom">
-      <div class="status">
-        <div id="chapterNow" class="status-chapter"></div>
-        <div id="pageInfo" class="status-page"></div>
+      <input id="seekSlider" class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="阅读进度">
+      <div class="bottom-row">
+        <div class="status">
+          <div id="chapterNow" class="status-chapter"></div>
+          <div id="pageInfo" class="status-page"></div>
+        </div>
+        <button id="settingsBtn" class="pill-btn" type="button" aria-label="阅读设置">Aa</button>
       </div>
-      <button id="settingsBtn" class="pill-btn" type="button" aria-label="阅读设置">Aa</button>
     </footer>
 
     <!-- 目录 / 书签 -->
@@ -80,7 +83,7 @@
     <aside id="tocPanel" class="toc-panel" hidden aria-label="目录与书签">
       <div class="toc-head">
         <div class="panel-tabs" role="tablist">
-          <button type="button" class="panel-tab active" data-panel-tab="toc" role="tab" aria-selected="true">目录</button>
+          <button type="button" class="panel-tab active" data-panel-tab="toc" role="tab" aria-selected="true">目录<span id="tocCount" class="tab-count" hidden></span></button>
           <button type="button" class="panel-tab" data-panel-tab="marks" role="tab" aria-selected="false">书签<span id="markCount" class="tab-count" hidden></span></button>
         </div>
         <button id="tocClose" type="button">关闭</button>

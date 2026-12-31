@@ -352,7 +352,7 @@ async function main() {
     ok('Service Worker 已激活', swState.active === true, swState.url);
     await waitFor(`!!navigator.serviceWorker.controller`, 5000, 'sw controller');
     const cacheKeys = await evalJS(`caches.keys()`);
-    ok('离线缓存已写入（v2）', cacheKeys.includes('mini-reader-v2'), JSON.stringify(cacheKeys));
+    ok('离线缓存已写入（v3）', cacheKeys.includes('mini-reader-v3'), JSON.stringify(cacheKeys));
     await reload();
     await waitFor(`!document.querySelector('#emptyState').hidden`, 9000, 'empty shelf after reload');
     ok('重载后由 Service Worker 接管', (await evalJS(`!!navigator.serviceWorker.controller`)) === true);
@@ -381,6 +381,17 @@ async function main() {
     );
     const parsedNoHeading = await evalJS(`parseChapters('只是一段没有章节标题的纯文本。\\n第二段。')`);
     ok('无章节标题时整本当「正文」', parsedNoHeading.length === 1 && parsedNoHeading[0].title === '' && parsedNoHeading[0].body.includes('纯文本'));
+
+    const parsed2 = await evalJS(`parseChapters('版权信息\\n序章 雪夜\\n正文A\\n第一章 开始\\n正文B\\n卷二 风起\\n正文C\\n第5话 番外篇\\n正文D\\nChapter 12 End\\n正文E\\n  第 100 章 归来\\n正文F\\n番外一 小剧场\\n正文G\\n第3卷 终章\\n正文H\\n正文 第十章 新开始\\n正文I\\n第壹佰零捌章 大结局\\n正文J\\n前言不搭后语的句子\\n第一章的内容非常精彩。\\n第7幕 尾声来临\\n正文K')`);
+    const expectTitles2 = ['', '序章 雪夜', '第一章 开始', '卷二 风起', '第5话 番外篇', 'Chapter 12 End', '第 100 章 归来', '番外一 小剧场', '第3卷 终章', '第十章 新开始', '第壹佰零捌章 大结局', '第7幕 尾声来临'];
+    ok(
+      '章节识别增强：序章/卷/话/章/Chapter/数字空格/番外/大写数字/幕/正文前缀',
+      parsed2.length === expectTitles2.length &&
+        JSON.stringify(parsed2.map((c) => c.title)) === JSON.stringify(expectTitles2) &&
+        parsed2[3].level === 1 && parsed2[8].level === 1 && parsed2[2].level === 2 &&
+        parsed2[10].body.includes('前言不搭后语') && parsed2[10].body.includes('第一章的内容非常精彩'),
+      JSON.stringify(parsed2.map((c) => c.title + '/' + c.level))
+    );
 
     /* ================= 导入 ================= */
     const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
@@ -458,8 +469,9 @@ async function main() {
     await sleep(160);
     await evalJS(`document.querySelector('#tocBtn').click()`);
     await sleep(350);
-    ok('目录抽屉打开并列出 4 章', (await evalJS(`!document.querySelector('#tocPanel').hidden`)) === true && (await evalJS(`document.querySelectorAll('#tocList .toc-item').length`)) === 4);
-    ok('目录高亮当前章节', (await evalJS(`document.querySelector('#tocList .toc-item.active') && document.querySelector('#tocList .toc-item.active').textContent`)) === '第一章 启航');
+    ok('目录抽屉打开并列出 4 章（带数量徽标）', (await evalJS(`!document.querySelector('#tocPanel').hidden`)) === true && (await evalJS(`document.querySelectorAll('#tocList .toc-item').length`)) === 4 && (await evalJS(`document.querySelector('#tocCount').textContent`)) === '4');
+    const tocInfo = await evalJS(`({ active: document.querySelector('#tocList .toc-item.active .toc-title').textContent, pages: [...document.querySelectorAll('#tocList .toc-item')].map(b => b.querySelector('.toc-page').textContent), titles: [...document.querySelectorAll('#tocList .toc-title')].map(e => e.textContent), starts: state.chapterStartPages.slice() })`);
+    ok('目录高亮当前章节、显示章节页码', tocInfo.active === '第一章 启航' && JSON.stringify(tocInfo.pages) === JSON.stringify(tocInfo.starts.map((p) => 'P.' + (p + 1))), JSON.stringify(tocInfo));
     await shot('05-toc.png');
 
     await evalJS(`document.querySelectorAll('#tocList .toc-item')[3].click()`);
@@ -658,20 +670,61 @@ async function main() {
     await sleep(300);
     ok('点击遮罩关闭设置面板', (await evalJS(`document.querySelector('#settingsSheet').hidden && document.querySelector('#reader').classList.contains('chrome-on')`)) === true);
 
+    /* ================= 进度条拖动定位 ================= */
+    // 此时菜单打开，位于第三章起始页附近
+    const seekInit = await evalJS(`({ value: Number(document.querySelector('#seekSlider').value), total: state.totalPages, page: state.page, ratio: state.page / (state.totalPages - 1), w: state.pageW, scrollLeft: document.querySelector('#readerScroll').scrollLeft, disabled: document.querySelector('#seekSlider').disabled })`);
+    ok('底栏进度条存在且与当前页同步', seekInit.value === Math.round(seekInit.ratio * 1000) && seekInit.disabled === false && Math.abs(seekInit.scrollLeft - seekInit.page * seekInit.w) < 1.5, JSON.stringify(seekInit));
+
+    // 合成 input 事件：拖到约 30% 处实时预览
+    await evalJS(`(() => { const s = document.querySelector('#seekSlider'); s.value = '300'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await sleep(250);
+    const seekPreview = await evalJS(`({ page: state.page, total: state.totalPages, scrollLeft: document.querySelector('#readerScroll').scrollLeft, w: state.pageW, info: document.querySelector('#pageInfo').textContent, seeking: state.seeking })`);
+    const previewPage = Math.round(0.3 * (seekPreview.total - 1));
+    ok('拖动进度条时实时预览目标页', seekPreview.page === previewPage && Math.abs(seekPreview.scrollLeft - previewPage * seekPreview.w) < 1.5 && seekPreview.seeking === true && seekPreview.info.startsWith(`第 ${previewPage + 1} / ${seekPreview.total} 页`), JSON.stringify(seekPreview));
+
+    // 触发 change：落定并保存进度
+    await evalJS(`document.querySelector('#seekSlider').dispatchEvent(new Event('change', { bubbles: true }))`);
+    await sleep(900);
+    const seekDone = await evalJS(`(async () => { const tx = state.db.transaction('books', 'readonly'); const m = await reqAsPromise(tx.objectStore('books').get(state.currentBook.id)); return { page: state.page, total: state.totalPages, seeking: state.seeking, info: document.querySelector('#pageInfo').textContent, val: Number(document.querySelector('#seekSlider').value), progress: m.progress, ratio: state.page / (state.totalPages - 1), scrollLeft: document.querySelector('#readerScroll').scrollLeft, w: state.pageW }; })()`);
+    ok('松开后定位到目标页并保存进度', seekDone.seeking === false && Math.abs(seekDone.scrollLeft - seekDone.page * seekDone.w) < 1.5 && Math.abs(seekDone.progress - seekDone.ratio) < 0.002 && seekDone.val === Math.round(seekDone.ratio * 1000) && seekDone.info.startsWith(`第 ${seekDone.page + 1} / `), JSON.stringify(seekDone));
+    await shot('13-seek.png');
+
+    // 真实触摸拖动：从当前滑块位置拖到约 70% 处
+    const seekRect = await evalJS(`(() => { const r = document.querySelector('#seekSlider').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, val: Number(document.querySelector('#seekSlider').value) }; })()`);
+    const trackPad = 9;
+    const xAt = (p) => seekRect.x + trackPad + (seekRect.w - trackPad * 2) * p;
+    const startSeekX = xAt(seekDone.val / 1000);
+    const endSeekX = xAt(0.7);
+    const seekY = seekRect.y + seekRect.h / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startSeekX, y: seekY, id: 1 }] });
+    for (let i = 1; i <= 8; i++) {
+      const x = startSeekX + ((endSeekX - startSeekX) * i) / 8;
+      await sleep(28);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: seekY, id: 1 }] });
+    }
+    await sleep(50);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(900);
+    const dragged = await evalJS(`({ page: state.page, total: state.totalPages, val: Number(document.querySelector('#seekSlider').value), scrollLeft: document.querySelector('#readerScroll').scrollLeft, w: state.pageW, seeking: state.seeking, info: document.querySelector('#pageInfo').textContent })`);
+    const dragTarget = Math.round(0.7 * (dragged.total - 1));
+    ok('触摸拖动进度条可定位到约 70% 处', Math.abs(dragged.page - dragTarget) <= 2 && Math.abs(dragged.scrollLeft - dragged.page * dragged.w) < 1.5 && dragged.seeking === false && dragged.info.startsWith(`第 ${dragged.page + 1} / `), JSON.stringify({ ...dragged, dragTarget }));
+
     /* ================= 进度保存 / 恢复 ================= */
     await tap(195, 420); // 收起菜单
     await sleep(160);
-    const startPageForProgress = (await snap()).page;
-    const targetPage = startPageForProgress + 2;
-    await tap(342, 420);
-    await waitSettled(startPageForProgress + 1);
-    await tap(342, 420);
+    const beforeProgress = await snap();
+    const startPageForProgress = beforeProgress.page;
+    const turnDir = startPageForProgress <= beforeProgress.totalPages - 3 ? 1 : -1;
+    const targetPage = startPageForProgress + turnDir * 2;
+    await tap(turnDir > 0 ? 342 : 48, 420);
+    await waitSettled(startPageForProgress + turnDir);
+    await tap(turnDir > 0 ? 342 : 48, 420);
     await waitSettled(targetPage);
     await sleep(900);
     const saved = await evalJS(`(async () => {
       const tx = state.db.transaction('books', 'readonly');
       const m = await reqAsPromise(tx.objectStore('books').get(state.currentBook.id));
-      return { progress: m.progress, lastReadAt: m.lastReadAt, bookmarks: (m.bookmarks || []).length, total: state.totalPages, page: state.page, ratio: state.page / (state.totalPages - 1) };
+      return { progress: m.progress, lastReadAt: m.lastReadAt, bookmarks: (m.bookmarks || []).length, total: state.totalPages, page: state.page, ratio: state.page / (state.totalPages - 1), chapter: state.chapters[chapterIndexForPage(state.page)].title };
     })()`);
     ok('翻页后进度与书签写入 IndexedDB', saved.page === targetPage && Math.abs(saved.progress - saved.ratio) < 0.002 && saved.lastReadAt > 0 && saved.bookmarks === 1, `page ${saved.page}/${saved.total}, progress ${saved.progress.toFixed(4)}`);
 
@@ -690,7 +743,7 @@ async function main() {
     await waitFor(`!document.querySelector('#reader').hidden`, 8000, 'reader reopen');
     await sleep(500);
     st = await snap();
-    ok('重新打开恢复到上次页码', st.page === targetPage && Math.abs(st.scrollLeft - targetPage * st.pageW) < 1.5 && st.chapterNow === '第三章 群岛', `page ${st.page}, 期望 ${targetPage}`);
+    ok('重新打开恢复到上次页码', st.page === targetPage && Math.abs(st.scrollLeft - targetPage * st.pageW) < 1.5 && st.chapterNow === saved.chapter, `page ${st.page}, 期望 ${targetPage}，章节 ${saved.chapter}`);
     ok('重新打开后书签仍在', (await evalJS(`state.currentBook.bookmarks.length === 1`)) === true);
 
     await tap(195, 420);

@@ -3,7 +3,7 @@
    更新了 index.html / styles.css / app.js 等文件后，
    把下面的 VERSION 加 1，重新部署即可让已安装的 App 更新。
    ========================================================= */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'mini-reader-' + VERSION;
 
 const APP_SHELL = [
